@@ -28,7 +28,24 @@ export default function LiveRoom({ roomName, isHost, isGuest = false, liveSessio
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [retryCount, setRetryCount] = useState(0);
+  const [toolsOpen,setToolsOpen]=useState(false);
+  const [inviteOpen,setInviteOpen]=useState(false);
+  const [hostProfile,setHostProfile]=useState<any>(null);
+  const [inviteProfiles,setInviteProfiles]=useState<any[]>([]);
+  const [roomNotice,setRoomNotice]=useState("");
 
+  useEffect(()=>{
+    if(!supabase)return;
+    let alive=true;
+    supabase.from("profiles").select("id,username,display_name,avatar_url").eq("id",creatorId).maybeSingle().then(({data})=>{if(alive)setHostProfile(data);});
+    return()=>{alive=false;};
+  },[creatorId]);
+  useEffect(()=>{
+    if(!inviteOpen||!supabase)return;
+    let alive=true;
+    supabase.from("profiles").select("id,username,display_name,avatar_url").neq("id",creatorId).order("username").limit(30).then(({data})=>{if(alive)setInviteProfiles(data??[]);});
+    return()=>{alive=false;};
+  },[inviteOpen,creatorId]);
   useEffect(()=>{
     const client = supabase;
     if(!client)return;
@@ -96,31 +113,22 @@ export default function LiveRoom({ roomName, isHost, isGuest = false, liveSessio
   }, [roomName, isHost, isGuest, retryCount]);
 
   return (
-    <div className="live-room-overlay">
-      <div className="live-room-header">
-        <div><span className="live-badge">● LIVE</span><strong>{isHost ? "You are hosting" : isGuest ? "You joined the battle" : "Watching live"}</strong></div>
-        <button type="button" onClick={onLeave}>Leave live</button>
+    <div className="live-room-overlay live-room-tiktok">
+      <div className="live-room-header live-room-topbar">
+        <div className="live-room-host"><span className="live-room-host-avatar">{hostProfile?.avatar_url?<img src={hostProfile.avatar_url} alt=""/>:(hostProfile?.username||"V").slice(0,1).toUpperCase()}</span><span className="live-room-host-copy"><strong>@{hostProfile?.username||hostProfile?.display_name||"VILABULB creator"}</strong><small>{isHost?"You are LIVE":isGuest?"Co-hosting LIVE":"Live now"}</small></span><span className="live-badge">● LIVE</span></div>
+        <div className="live-room-top-actions"><button type="button" onClick={()=>setToolsOpen(v=>!v)}>•••</button><button type="button" onClick={onLeave}>×</button></div>
       </div>
-      {loading && <div className="live-room-message">Connecting to VILABULB LIVE…</div>}
-      {error && <div className="live-room-message live-room-error">{error}<button type="button" onClick={() => setRetryCount(value => value + 1)}>Reconnect</button></div>}
-      {credentials && !error && (
-        <LiveKitRoom token={credentials.token} serverUrl={credentials.serverUrl} connect={true}
-          video={isHost || isGuest} audio={isHost || isGuest}
-          onError={(err) => setError(err.message || "Live connection failed.")}
-          onDisconnected={() => setError("Your live connection was interrupted. Check your internet connection and tap Reconnect.")}
-          data-lk-theme="default" className="livekit-stage">
-          <VideoConference />
-        </LiveKitRoom>
-      )}
-      {flyingGift && <div key={flyingGift.id} className="live-gift-animation" aria-live="polite"><span>{flyingGift.emoji}</span><strong>{flyingGift.sender} sent {flyingGift.name}!</strong></div>}
-      {!isHost && <button type="button" className="live-gift-fab" onClick={()=>setGiftTrayOpen(value=>!value)}>🎁 <span>Gifts</span></button>}
-      {giftTrayOpen && <div className="live-gift-drawer">
-        <div className="live-gift-reward"><span className="live-gift-avatar">V</span><div><strong>Send a Gift to support this LIVE</strong><small>Choose a gift to make the stream come alive</small></div><button type="button" onClick={()=>setGiftTrayOpen(false)}>×</button></div>
-        <div className="live-gift-heading"><strong>Frequently used</strong><span>Balance: {coinBalance.toLocaleString()} 🪙</span></div>
-        <div className="live-gift-grid">{LIVE_GIFTS.map(gift=><button type="button" key={gift.code} className={selectedGift===gift.code?"live-gift-item selected":"live-gift-item"} onClick={()=>setSelectedGift(gift.code)}><span className="live-gift-emoji">{gift.emoji}</span><b>{gift.name}</b><small>🪙 {gift.coins.toLocaleString()}</small></button>)}</div>
-        <div className="live-gift-footer"><span>Selected: <b>{LIVE_GIFTS.find(g=>g.code===selectedGift)?.name}</b></span><button type="button" disabled={giftBusy} onClick={sendLiveGift}>{giftBusy?"Sending…":"Send gift"}</button></div>
-        {giftNotice&&<p className="live-gift-notice" role="status">{giftNotice}</p>}
-      </div>}
+      {loading&&<div className="live-room-message">Connecting to VILABULB LIVE…</div>}
+      {error&&<div className="live-room-message live-room-error">{error}<button type="button" onClick={()=>setRetryCount(v=>v+1)}>Reconnect</button></div>}
+      {credentials&&!error&&<LiveKitRoom token={credentials.token} serverUrl={credentials.serverUrl} connect={true} video={isHost||isGuest} audio={isHost||isGuest} onError={err=>setError(err.message||"Live connection failed.")} onDisconnected={()=>setError("Your live connection was interrupted. Check your internet connection and tap Reconnect.")} data-lk-theme="default" className="livekit-stage livekit-stage-tiktok"><VideoConference/></LiveKitRoom>}
+      <div className="live-room-bottom-overlay"><div className="live-room-stream-label"><strong>{isHost?"Your LIVE":"Welcome to this LIVE"}</strong><span>Join the conversation and support the creator</span></div>
+        {flyingGift&&<div key={flyingGift.id} className="live-gift-animation" aria-live="polite"><span>{flyingGift.emoji}</span><strong>{flyingGift.sender} sent {flyingGift.name}!</strong></div>}
+        <div className="live-room-action-dock"><button onClick={()=>setInviteOpen(true)}><span>👥</span><small>Guests</small></button><button onClick={()=>setToolsOpen(v=>!v)}><span>✨</span><small>Effects</small></button><button onClick={()=>setGiftTrayOpen(true)}><span>🎁</span><small>Gifts</small></button><button onClick={()=>{if(navigator.share)void navigator.share({title:"VILABULB LIVE",text:"Watch this LIVE on VILABULB"}).catch(()=>{});}}><span>↗</span><small>Share</small></button><button className="live-room-end-action" onClick={onLeave}><span>×</span><small>{isHost?"End":"Leave"}</small></button></div>
+      </div>
+      {toolsOpen&&<div className="live-room-tools-panel"><header><strong>LIVE settings</strong><button onClick={()=>setToolsOpen(false)}>×</button></header><button onClick={()=>setRoomNotice("Camera and microphone are controlled by browser permissions.")}>Camera & microphone</button><button onClick={()=>setRoomNotice("LIVE effects are coming soon.")}>LIVE effects</button><button onClick={()=>setRoomNotice("Keep your LIVE respectful and safe for everyone.")}>Community guidelines</button></div>}
+      {inviteOpen&&<div className="live-room-invite-backdrop" onClick={()=>setInviteOpen(false)}><section className="live-room-invite-panel" onClick={e=>e.stopPropagation()}><header><div><strong>Go LIVE with guests</strong><small>Invite creators to join your stream</small></div><button onClick={()=>setInviteOpen(false)}>×</button></header><p>Host + up to 3 guests can appear together. Guest invitation delivery still needs to be connected.</p><div className="live-room-invite-list">{inviteProfiles.map(profile=><div className="live-room-invite-person" key={profile.id}><span>{profile.avatar_url?<img src={profile.avatar_url} alt=""/>:(profile.username||"V").slice(0,1).toUpperCase()}</span><b>@{profile.username||profile.display_name||"creator"}</b><button onClick={()=>setRoomNotice("Guest invitation delivery is not enabled yet.")}>Invite</button></div>)}</div></section></div>}
+      {roomNotice&&<div className="live-room-notice" role="status">{roomNotice}<button onClick={()=>setRoomNotice("")}>×</button></div>}
+      {!isHost&&<button type="button" className="live-gift-fab" onClick={()=>setGiftTrayOpen(v=>!v)}>🎁 <span>Gifts</span></button>}
+      {giftTrayOpen&&<div className="live-gift-drawer"><div className="live-gift-reward"><span className="live-gift-avatar">V</span><div><strong>Send a Gift to support this LIVE</strong><small>Choose a gift to make the stream come alive</small></div><button onClick={()=>setGiftTrayOpen(false)}>×</button></div><div className="live-gift-heading"><strong>LIVE Gifts</strong><span>Balance: {coinBalance.toLocaleString()} 🪙</span></div><div className="live-gift-grid">{LIVE_GIFTS.map(gift=><button key={gift.code} className={selectedGift===gift.code?"live-gift-item selected":"live-gift-item"} onClick={()=>setSelectedGift(gift.code)}><span className="live-gift-emoji">{gift.emoji}</span><b>{gift.name}</b><small>🪙 {gift.coins.toLocaleString()}</small></button>)}</div><div className="live-gift-footer"><span>Selected: <b>{LIVE_GIFTS.find(g=>g.code===selectedGift)?.name}</b></span><button disabled={giftBusy} onClick={sendLiveGift}>{giftBusy?"Sending…":"Send gift"}</button></div>{giftNotice&&<p className="live-gift-notice">{giftNotice}</p>}</div>}
     </div>
-  );
-}
+  );}
