@@ -378,3 +378,37 @@
 .profile-page .profile-video-tile{aspect-ratio:3/4;overflow:hidden;border-radius:2px}
 .profile-page .profile-video-tile video{width:100%;height:100%;object-fit:cover}
 @media(max-width:700px){.profile-page .profile-avatar-wrap,.profile-page .profile-avatar-image,.profile-page .profile-avatar{width:94px;height:94px}.profile-page .profile-buttons button{min-width:0;flex:1}.profile-page .profile-stats b{font-size:19px}}
+
+/* TikTok-inspired VILABULB LIVE room */
+.live-room-tiktok{position:fixed;inset:0;z-index:120;background:#09090d;color:#fff;overflow:hidden}
+.live-room-tiktok .livekit-stage{position:absolute;inset:0;z-index:0}
+.live-room-tiktok .lk-video-conference{height:100%;background:#09090d}
+.live-room-tiktok .live-room-topbar{position:absolute;z-index:8;top:0;left:0;right:0;padding:calc(env(safe-area-inset-top,0px) + 12px) 14px 12px;background:linear-gradient(180deg,rgba(0,0,0,.72),transparent);display:flex;justify-content:space-between;align-items:center;border:0}
+.live-room-host{display:flex;align-items:center;gap:9px;min-width:0}
+.live-room-host-avatar,.live-room-invite-person>span{width:38px;height:38px;border-radius:50%;background:#383844;display:grid;place-items:center;overflow:hidden;font-weight:800}
+.live-room-host-avatar img,.live-room-invite-person>span img{width:100%;height:100%;object-fit:cover}
+.live-room-host-copy{display:flex;flex-direction:column;gap:3px}
+.live-room-host-copy strong{font-size:13px}
+.live-room-host-copy small{font-size:10px;color:#d0d0d7}
+.live-room-top-actions{display:flex;gap:9px}
+.live-room-top-actions button,.live-room-tools-panel header button,.live-room-invite-panel header button{border:0;border-radius:50%;width:34px;height:34px;background:#25252dbb;color:white;font-size:21px}
+.live-room-bottom-overlay{position:absolute;z-index:6;left:0;right:0;bottom:0;padding:70px 12px calc(env(safe-area-inset-bottom,0px) + 14px);background:linear-gradient(transparent,rgba(0,0,0,.78));pointer-events:none}
+.live-room-stream-label{display:flex;flex-direction:column;gap:5px;margin:0 0 14px;max-width:75%;text-shadow:0 1px 4px #000}
+.live-room-stream-label strong{font-size:14px}.live-room-stream-label span{font-size:12px;color:#e3e3e8}
+.live-room-action-dock{display:flex;align-items:center;justify-content:space-around;gap:8px;pointer-events:auto}
+.live-room-action-dock button{border:0;background:#292932d9;color:#fff;border-radius:15px;min-width:54px;padding:9px 8px;display:flex;flex-direction:column;align-items:center;gap:4px}
+.live-room-action-dock button span{font-size:21px}.live-room-action-dock button small{font-size:10px}
+.live-room-action-dock .live-room-end-action{background:#f43f5e}
+.live-room-tools-panel{position:absolute;z-index:14;right:12px;top:76px;width:min(280px,calc(100vw - 24px));padding:12px;background:#191920;border:1px solid #3b3b47;border-radius:16px;box-shadow:0 12px 40px #0009}
+.live-room-tools-panel header,.live-room-invite-panel header{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+.live-room-tools-panel>button{display:block;width:100%;text-align:left;padding:12px;border:0;border-top:1px solid #34343e;background:transparent;color:#fff}
+.live-room-invite-backdrop{position:absolute;z-index:20;inset:0;background:#0009;display:flex;align-items:flex-end}
+.live-room-invite-panel{width:100%;max-height:72%;overflow:auto;background:#191920;border-radius:22px 22px 0 0;padding:18px 16px calc(env(safe-area-inset-bottom,0px) + 18px)}
+.live-room-invite-panel header>div{display:flex;flex-direction:column;gap:4px}.live-room-invite-panel header small{color:#aaa;font-size:12px}
+.live-room-invite-panel p{font-size:12px;line-height:1.5;color:#b9b9c4}
+.live-room-invite-person{display:flex;align-items:center;gap:10px;padding:9px 0;border-top:1px solid #33333e}
+.live-room-invite-person b{font-size:13px;flex:1}
+.live-room-invite-person button{border:0;border-radius:18px;background:#ff315c;color:#fff;font-weight:700;padding:8px 18px}
+.live-room-notice{position:absolute;z-index:25;left:12px;right:12px;bottom:110px;padding:12px 14px;background:#24242e;border-radius:12px;font-size:12px;display:flex;justify-content:space-between;gap:12px}
+.live-room-notice button{background:transparent;color:#fff;border:0}
+@media(max-width:600px){.live-room-tiktok .live-room-header{padding-left:10px;padding-right:10px}.live-room-host-avatar{width:34px;height:34px}.live-room-bottom-overlay{padding-left:10px;padding-right:10px}.live-room-action-dock button{min-width:48px;padding:8px 5px}}
