@@ -56,6 +56,8 @@ export default function HomePage() {
   const [commentItems, setCommentItems] = useState<Record<number, string[]>>({});
   const [activeView, setActiveView] = useState<"home"|"discover"|"inbox"|"profile"|"live"|"settings">("home");
   const [creatorProfiles, setCreatorProfiles] = useState<any[]>([]);
+  const [selectedCreator, setSelectedCreator] = useState<any>(null);
+  const [creatorProfilesError, setCreatorProfilesError] = useState("");
   const [myProfile, setMyProfile] = useState<any>(null);
   const [myUploads, setMyUploads] = useState<any[]>([]);
   const [inboxCount, setInboxCount] = useState(0);
@@ -65,6 +67,8 @@ export default function HomePage() {
   const [coinPurchaseCoins, setCoinPurchaseCoins] = useState(100);
   const [coinCheckoutBusy, setCoinCheckoutBusy] = useState(false);
   const [liveSessions, setLiveSessions] = useState<any[]>([]);
+  const [liveSessionsError, setLiveSessionsError] = useState("");
+  const [liveSessionsRefresh, setLiveSessionsRefresh] = useState(0);
   const [liveTitle, setLiveTitle] = useState("");
   const [liveBusy, setLiveBusy] = useState(false);
   const [activeLiveRoom, setActiveLiveRoom] = useState<{roomName:string;isHost:boolean;isGuest?:boolean;liveSessionId:string;creatorId:string}|null>(null);
@@ -355,12 +359,17 @@ export default function HomePage() {
   }, [currentUserId, databaseVideos]);
 
   useEffect(() => {
-    if (!supabase) return;
+    if (!supabase) { setCreatorProfilesError("Creator profiles are unavailable because the database is not connected."); return; }
     let alive = true;
-    supabase!.from("profiles").select("id,username,display_name,bio,avatar_url").order("created_at",{ascending:false}).limit(50)
-      .then(({data}) => { if (alive) setCreatorProfiles(data ?? []); });
+    supabase.from("profiles").select("id,username,display_name,bio,avatar_url,website,is_verified,is_private").order("created_at",{ascending:false}).limit(100)
+      .then(({data,error}) => {
+        if (!alive) return;
+        if (error) { setCreatorProfilesError(error.message); return; }
+        setCreatorProfiles(data ?? []);
+        setCreatorProfilesError("");
+      });
     return () => { alive = false; };
-  }, []);
+  }, [currentUserId]);
   useEffect(() => {
     if (!supabase || !currentUserId) { setProfileStats({following:0,followers:0,likes:0}); return; }
     Promise.all([
@@ -386,18 +395,34 @@ export default function HomePage() {
     return () => { alive = false; };
   }, [currentUserId, databaseVideos]);
   useEffect(() => {
-    if (!supabase) return;
+    if (!supabase) { setLiveSessionsError("The database connection is unavailable."); return; }
     let alive = true;
     const loadLiveSessions = async () => {
-      const { data, error } = await supabase!.from("live_sessions").select("id,host_id,title,status,room_name,started_at,profiles!live_sessions_host_id_fkey(username,display_name)").eq("status","live").order("started_at",{ascending:false}).limit(50);
-      if (alive && !error) setLiveSessions(data ?? []);
+      setLiveSessionsError("");
+      const { data, error } = await supabase.from("live_sessions")
+        .select("id,host_id,title,status,room_name,started_at")
+        .eq("status","live").order("started_at",{ascending:false}).limit(50);
+      if (!alive) return;
+      if (error) {
+        setLiveSessions([]);
+        setLiveSessionsError("Could not load LIVE sessions: " + error.message);
+        return;
+      }
+      const hostIds = [...new Set((data ?? []).map((session:any)=>session.host_id))];
+      const { data: hosts, error: hostsError } = hostIds.length
+        ? await supabase.from("profiles").select("id,username,display_name,avatar_url").in("id",hostIds)
+        : { data: [], error: null };
+      if (!alive) return;
+      if (hostsError) setLiveSessionsError("LIVE sessions loaded, but creator names could not be loaded: " + hostsError.message);
+      const hostMap = new Map((hosts ?? []).map((profile:any)=>[profile.id,profile]));
+      setLiveSessions((data ?? []).map((session:any)=>({...session,profiles:hostMap.get(session.host_id) ?? null})));
     };
     loadLiveSessions();
-    const channel = supabase!.channel("vilabulb-live-sessions")
+    const channel = supabase.channel("vilabulb-live-sessions")
       .on("postgres_changes",{event:"*",schema:"public",table:"live_sessions"},() => { loadLiveSessions(); })
       .subscribe();
-    return () => { alive = false; supabase!.removeChannel(channel); };
-  }, []);
+    return () => { alive = false; void supabase.removeChannel(channel); };
+  }, [liveSessionsRefresh]);
   const startLiveSession = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!currentUserId) { setAuthMode("login"); setAuthMessage("Log in to go live."); setAuthOpen(true); return; }
@@ -516,6 +541,7 @@ export default function HomePage() {
       setAvatarBusy(false);
     }
   };
+  const openCreatorProfile = (profile:any) => { setSelectedCreator(profile); setProfileTab("videos"); setActiveView("profile"); };
   const touchStart = useRef<number | null>(null);
   // Show only real community uploads. Demo clips have no database IDs, so likes/follows/comments cannot sync for them.
   const sourceVideos = databaseVideos;
@@ -588,7 +614,7 @@ export default function HomePage() {
           <div className="video-shade"/>
           <div className="video-top"><span className="quality-pill"><span/> VILA PICKS</span><button className="sound-button" aria-label={soundOn ? "Mute video" : "Turn sound on"} onClick={() => setSoundOn(v => !v)}>{soundOn ? <Volume2 size={18}/> : <VolumeX size={18}/>}</button></div>
           {visibleVideos.length > 0 && <div className="video-copy">
-            <div className="creator-row"><div className="avatar">{video.user[0].toUpperCase()}</div><strong>@{video.user}</strong><button className={following.includes(video.user) ? "follow following" : "follow"} onClick={toggleFollow}>{following.includes(video.user) ? "Following" : "Follow"}</button></div>
+            <div className="creator-row"><button type="button" className="avatar" aria-label={"View @" + video.user + " profile"} onClick={()=>{const profile=creatorProfiles.find(p=>p.id===video.userId);if(profile)openCreatorProfile(profile);}}>{video.user[0].toUpperCase()}</button><strong role="button" tabIndex={0} onClick={()=>{const profile=creatorProfiles.find(p=>p.id===video.userId);if(profile)openCreatorProfile(profile);}} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();const profile=creatorProfiles.find(p=>p.id===video.userId);if(profile)openCreatorProfile(profile);}}}>@{video.user}</strong><button className={following.includes(video.user) ? "follow following" : "follow"} onClick={toggleFollow}>{following.includes(video.user) ? "Following" : "Follow"}</button></div>
             <p>{video.caption}</p><p className="video-tags">{video.tag} <span>#vilabulb</span></p>
             <div className="sound-line"><Music2 size={15}/><span>{video.sound}</span></div>
           </div>}
@@ -606,7 +632,7 @@ export default function HomePage() {
           <div className="rail-quote">“Create what you wish existed.”<span>THE VILABULB SPIRIT</span></div>
         </aside>
       </div></>}
-      {activeView === "discover" && <section className="app-panel"><h1>Discover creators</h1><p>Find people in the VILABULB community.</p><div className="creator-grid">{creatorProfiles.filter(p => p.id !== currentUserId).map(p => <article className="creator-card" key={p.id}><div className="avatar">{p.avatar_url ? <img src={p.avatar_url} alt="" loading="lazy"/> : (p.username || p.display_name || "C")[0].toUpperCase()}</div><strong>@{p.username || p.display_name || "creator"}</strong><p>{p.bio || "VILABULB creator"}</p><button className="follow" onClick={async () => { if (!currentUserId) { setAuthMode("login"); setAuthOpen(true); setAuthMessage("Log in to follow creators."); return; } const { data: existing } = await supabase!.from("follows").select("follower_id").eq("follower_id",currentUserId).eq("following_id",p.id).maybeSingle(); if (existing) { await supabase!.from("follows").delete().eq("follower_id",currentUserId).eq("following_id",p.id); setFollowing(v => v.filter(x => x !== (p.username || p.display_name))); } else { const { error } = await supabase!.from("follows").insert({follower_id:currentUserId,following_id:p.id,status:"accepted"}); if (!error) setFollowing(v => [...v,p.username || p.display_name]); else setFeedNotice(error.message); } }}>{following.includes(p.username || p.display_name) ? "Following" : "Follow"}</button></article>)}</div>{creatorProfiles.filter(p => p.id !== currentUserId).length === 0 && <p className="empty-panel">No other creators have joined yet. Invite friends to VILABULB.</p>}</section>}
+      {activeView === "discover" && <section className="app-panel"><h1>Discover creators</h1><p>Find people in the VILABULB community.</p><div className="creator-grid">{creatorProfiles.filter(p => p.id !== currentUserId).map(p => <article className="creator-card" key={p.id} onClick={()=>openCreatorProfile(p)} role="button" tabIndex={0} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();openCreatorProfile(p);}}}><div className="avatar">{p.avatar_url ? <img src={p.avatar_url} alt="" loading="lazy"/> : (p.username || p.display_name || "C")[0].toUpperCase()}</div><strong>@{p.username || p.display_name || "creator"}</strong><p>{p.bio || "VILABULB creator"}</p><button className="follow" onClick={async (e) => { e.stopPropagation(); if (!currentUserId) { setAuthMode("login"); setAuthOpen(true); setAuthMessage("Log in to follow creators."); return; } const { data: existing } = await supabase!.from("follows").select("follower_id").eq("follower_id",currentUserId).eq("following_id",p.id).maybeSingle(); if (existing) { const {error}=await supabase!.from("follows").delete().eq("follower_id",currentUserId).eq("following_id",p.id); if(!error)setFollowing(v => v.filter(x => x !== (p.username || p.display_name))); else setFeedNotice(error.message); } else { const { error } = await supabase!.from("follows").insert({follower_id:currentUserId,following_id:p.id,status:"accepted"}); if (!error) setFollowing(v => [...v,p.username || p.display_name]); else setFeedNotice(error.message); } }}>{following.includes(p.username || p.display_name) ? "Following" : "Follow"}</button></article>)}</div>{creatorProfiles.filter(p => p.id !== currentUserId).length === 0 && <p className="empty-panel">No other creators have joined yet. Invite friends to VILABULB.</p>}</section>}
       {activeView === "live" && <section className="app-panel live-studio">
   <div className="live-studio-preview">
     {livePreviewError ? <div className="live-preview-placeholder"><Camera size={42}/><strong>Camera preview unavailable</strong><span>{livePreviewError}</span></div> : <video ref={livePreviewRef} className={liveBeauty ? "live-preview-video live-beauty" : "live-preview-video"} autoPlay muted playsInline/>}
@@ -627,14 +653,14 @@ export default function HomePage() {
   {feedNotice && <p className="feed-notice" role="status">{feedNotice}</p>}
   <div className="live-list-heading"><h2>Creators LIVE now</h2><span>{liveSessions.length}</span></div>
   <div className="live-list">{liveSessions.map(session=><article className="live-card" key={session.id}><span className="live-badge">● LIVE</span><strong>{session.title}</strong><p>@{session.profiles?.username || session.profiles?.display_name || "creator"}</p><small>Started {new Date(session.started_at).toLocaleString()}</small>{session.host_id!==currentUserId && <button className="follow" onClick={()=>sendGift(session,"heart")}>Send 5-coin heart</button>}{session.host_id===currentUserId ? <><button className="follow" onClick={()=>setActiveLiveRoom({roomName:session.room_name,isHost:true,liveSessionId:session.id,creatorId:session.host_id})}>Rejoin live</button><button className="follow" onClick={()=>endLiveSession(session.id)}>End live</button></> : <div className="live-card-actions"><button className="follow" onClick={()=>{if(!currentUserId){setAuthMode("login");setAuthMessage("Log in to watch live.");setAuthOpen(true);}else setActiveLiveRoom({roomName:session.room_name,isHost:false,liveSessionId:session.id,creatorId:session.host_id});}}>Watch live</button><button className="follow live-join-battle" onClick={()=>{if(!currentUserId){setAuthMode("login");setAuthMessage("Log in to join a LIVE battle.");setAuthOpen(true);}else setActiveLiveRoom({roomName:session.room_name,isHost:false,isGuest:true,liveSessionId:session.id,creatorId:session.host_id});}}>Join battle</button></div>}</article>)}</div>
-  {liveSessions.length===0 && <div className="empty-panel"><Radio size={34}/><strong>No creators are live right now</strong><span>Be the first to go live on VILABULB.</span></div>}
+  {liveSessionsError && <div className="empty-panel"><strong>Could not refresh LIVE sessions</strong><span>{liveSessionsError}</span><button className="signup-button" onClick={()=>setLiveSessionsRefresh(v=>v+1)}>Retry</button></div>}{liveSessions.length===0 && !liveSessionsError && <div className="empty-panel"><Radio size={34}/><strong>No creators are live right now</strong><span>Be the first to go live on VILABULB.</span></div>}
 </section>}
       {activeView === "inbox" && <section className="inbox-screen"><header className="inbox-header"><span className="brand-mark">V</span><h1>Inbox</h1><button aria-label="Search creators" onClick={()=>setActiveView("discover")}><Search/></button></header>
         {!currentUserId ? <div className="empty-panel"><strong>Log in to see your messages</strong><button className="signup-button" onClick={()=>{setAuthMode("login");setAuthOpen(true);}}>Log in</button></div> : <>
         <div className="story-strip"><button className="story-item" onClick={openCamera}><span className="story-avatar story-add"><Plus/></span><b>Create</b></button>{creatorProfiles.filter(p=>p.id!==currentUserId).slice(0,12).map(p=><button className="story-item" key={p.id} onClick={()=>setActiveView("discover")}><span className="story-avatar">{p.avatar_url?<img src={p.avatar_url} alt=""/>:<span>{(p.username||p.display_name||"V")[0].toUpperCase()}</span>}</span><b>{p.username||p.display_name||"Creator"}</b></button>)}</div>
         <div className="activity-card activity-card-panel"><span className="activity-icon"><Activity/></span><span><b>Activity & new followers</b><small>Likes, comments and new followers</small></span><strong>{activityItems.filter(item=>!item.is_read).length || ""}</strong><button type="button" onClick={markNotificationsRead}>Mark all read</button></div><div className="activity-list">{activityBusy?<p>Loading activity…</p>:activityItems.length?activityItems.map(item=><article className={item.is_read?"activity-row":"activity-row unread"} key={item.id}><span className="activity-avatar">{item.actor?.avatar_url?<img src={item.actor.avatar_url} alt=""/>:(item.actor?.username||"V")[0].toUpperCase()}</span><span><b>@{item.actor?.username||item.actor?.display_name||"VILABULB member"}</b> {item.message||"interacted with your profile"}<small>{new Date(item.created_at).toLocaleString()}</small></span></article>):<p className="auth-hint">Your likes, comments and new follower alerts will appear here.</p>}</div>
         <div className="inbox-section-title">Messages <button onClick={()=>setActiveView("discover")}>Find people</button></div>
-        {creatorProfiles.filter(p=>p.id!==currentUserId).slice(0,20).map(p=><button className="conversation-row" key={p.id} onClick={()=>setActiveView("discover")}><span className="conversation-avatar">{p.avatar_url?<img src={p.avatar_url} alt=""/>:(p.username||p.display_name||"V")[0].toUpperCase()}</span><span className="conversation-copy"><b>{p.display_name||p.username||"Creator"}</b><small>View profile to connect</small></span></button>)}
+        {creatorProfiles.filter(p=>p.id!==currentUserId).slice(0,20).map(p=><button className="conversation-row" key={p.id} onClick={()=>openCreatorProfile(p)}><span className="conversation-avatar">{p.avatar_url?<img src={p.avatar_url} alt=""/>:(p.username||p.display_name||"V")[0].toUpperCase()}</span><span className="conversation-copy"><b>{p.display_name||p.username||"Creator"}</b><small>View profile to connect</small></span></button>)}
         {creatorProfiles.filter(p=>p.id!==currentUserId).length===0&&<div className="empty-panel"><MessageCircle/><strong>No conversations yet</strong><span>Discover creators and connect with the community.</span><button className="signup-button" onClick={()=>setActiveView("discover")}>Discover creators</button></div>}
         </>}</section>}
       {activeView === "settings" && <section className="app-panel settings-panel">
@@ -669,7 +695,23 @@ export default function HomePage() {
       </section>}
       {editProfileOpen && <div className="modal-backdrop" onClick={()=>setEditProfileOpen(false)}><div className="upload-modal" onClick={e=>e.stopPropagation()}><button className="close-modal" onClick={()=>setEditProfileOpen(false)}><X/></button><h2>Edit profile</h2><div className="edit-avatar-row">{myProfile?.avatar_url ? <img src={myProfile.avatar_url} alt="Current profile picture"/> : <div className="avatar edit-avatar-placeholder">{(myProfile?.username || "V")[0].toUpperCase()}</div>}<div><strong>Profile picture</strong><small>JPG, PNG or WebP · Up to 5 MB</small><label className="profile-photo-button profile-photo-picker">{avatarBusy ? "Uploading…" : "Choose photo"}<input type="file" accept="image/jpeg,image/png,image/webp" disabled={avatarBusy} onChange={e=>{const file=e.currentTarget.files?.[0];if(file) void uploadProfilePicture(file);e.currentTarget.value="";}}/></label></div></div>{settingsNotice && <p className="settings-notice" role="status">{settingsNotice}</p>}<form className="auth-form" onSubmit={saveProfileChanges}><input value={editDisplayName} onChange={e=>setEditDisplayName(e.target.value)} placeholder="Display name" maxLength={60}/><textarea value={editBio} onChange={e=>setEditBio(e.target.value)} placeholder="Bio" maxLength={160}/><input value={editWebsite} onChange={e=>setEditWebsite(e.target.value)} placeholder="Website URL"/><button className="signup-button wide" type="submit" disabled={settingsBusy}>{settingsBusy ? "Saving…" : "Save profile"}</button></form></div></div>}
       {activeView === "profile" && <section className="app-panel profile-page">
-        {!currentUserId ? <div className="empty-panel"><strong>Log in to view your profile</strong><button className="signup-button" onClick={()=>{setAuthMode("login");setAuthOpen(true);}}>Log in</button></div> : <>
+        {selectedCreator ? <>
+          <div className="profile-top-actions"><button aria-label="Back to creators" onClick={()=>{setSelectedCreator(null);setActiveView("discover");}}>←</button><span>Creator profile</span><button aria-label="Inbox" onClick={()=>setActiveView("inbox")}><MessageCircle/></button></div>
+          <div className="profile-hero">
+            <div className="profile-avatar-wrap">{selectedCreator.avatar_url?<img className="profile-avatar-image" src={selectedCreator.avatar_url} alt="Creator profile"/>:<div className="avatar profile-avatar">{(selectedCreator.username||selectedCreator.display_name||"V")[0].toUpperCase()}</div>}</div>
+            <h1>@{selectedCreator.username || selectedCreator.display_name || "creator"} {selectedCreator.is_verified && <span className="profile-verified">✓</span>}</h1>
+            {selectedCreator.display_name && <p className="profile-display-name">{selectedCreator.display_name}</p>}
+            <p className="profile-bio">{selectedCreator.bio || "VILABULB creator"}</p>
+            {selectedCreator.website && <a className="profile-website" href={selectedCreator.website.startsWith("http")?selectedCreator.website:"https://"+selectedCreator.website} target="_blank" rel="noreferrer">↗ {selectedCreator.website}</a>}
+            <div className="profile-buttons">
+              <button className="profile-edit-button" onClick={async()=>{if(!currentUserId){setAuthMode("login");setAuthMessage("Log in to follow creators.");setAuthOpen(true);return;} const {data:existing}=await supabase!.from("follows").select("follower_id").eq("follower_id",currentUserId).eq("following_id",selectedCreator.id).maybeSingle(); if(existing){const {error}=await supabase!.from("follows").delete().eq("follower_id",currentUserId).eq("following_id",selectedCreator.id);if(!error)setFollowing(v=>v.filter(x=>x!==(selectedCreator.username||selectedCreator.display_name)));else setFeedNotice(error.message);}else{const {error}=await supabase!.from("follows").insert({follower_id:currentUserId,following_id:selectedCreator.id,status:"accepted"});if(!error)setFollowing(v=>[...v,selectedCreator.username||selectedCreator.display_name]);else setFeedNotice(error.message);}}}>{following.includes(selectedCreator.username||selectedCreator.display_name)?"Following":"Follow"}</button>
+              <button className="profile-share-button" onClick={()=>{const url=window.location.origin+"/?profile="+encodeURIComponent(selectedCreator.username||selectedCreator.id);if(navigator.share)navigator.share({title:"VILABULB creator profile",url}).catch(()=>{});else navigator.clipboard?.writeText(url);}}>Share profile</button>
+            </div>
+          </div>
+          <div className="profile-tabs"><button className="selected"><Play/> Videos</button></div>
+          <div className="profile-video-grid">{databaseVideos.filter(item=>item.userId===selectedCreator.id).map(item=><button className="profile-video-tile" key={item.id} onClick={()=>{const index=visibleVideos.findIndex(v=>v.id===item.id);if(index>=0)setActive(index);setActiveView("home");}}><video src={item.url} muted playsInline/><span><Play size={13}/> Video</span></button>)}</div>
+          {databaseVideos.filter(item=>item.userId===selectedCreator.id).length===0&&<div className="empty-panel"><strong>No public videos yet</strong><span>This creator hasn't shared any public videos.</span></div>}
+        </> : !currentUserId ? <div className="empty-panel"><strong>Log in to view your profile</strong><button className="signup-button" onClick={()=>{setAuthMode("login");setAuthOpen(true);}}>Log in</button></div> : <>
           <div className="profile-top-actions"><button aria-label="Back" onClick={()=>setActiveView("home")}>←</button><span>Profile</span><button aria-label="Notifications" onClick={()=>setActiveView("inbox")}><Bell/></button><button aria-label="Settings" onClick={()=>setActiveView("settings")}>•••</button></div>
           <div className="profile-hero">
             <div className="profile-avatar-wrap">{myProfile?.avatar_url?<img className="profile-avatar-image" src={myProfile.avatar_url} alt="Profile"/>:<div className="avatar profile-avatar">{(myProfile?.username || currentUser?.split("@")[0] || "V")[0].toUpperCase()}</div>}</div><button className="profile-photo-button" type="button" onClick={()=>{setEditDisplayName(myProfile?.display_name||"");setEditBio(myProfile?.bio||"");setEditWebsite(myProfile?.website||"");setEditProfileOpen(true);}}><Camera size={14}/> Change profile picture</button>
@@ -699,7 +741,7 @@ export default function HomePage() {
       <nav className="camera-tabs"><button onClick={()=>{closeCamera();setActiveView("live");}}>LIVE</button><button className="active">CAMERA</button><button onClick={()=>{closeCamera();setCreateOpen(true);}}>CREATE</button></nav>
     </div>}
     {createOpen && <div className="create-screen"><header className="create-header"><button onClick={()=>setCreateOpen(false)}><X size={30}/></button><h1>CREATE</h1><span/></header><div className="create-tools"><button onClick={()=>setFeedNotice("Photo editor is coming soon.")}>◩<span>Photo editor</span></button><button onClick={()=>setFeedNotice("AutoCut is coming soon.")}>◧<span>AutoCut</span></button><button onClick={()=>setFeedNotice("Automatic captions are coming soon.")}>▤<span>Captions</span></button><button onClick={()=>setFeedNotice("AI Self is coming soon.")}>AI<span>AI Self</span></button><button onClick={()=>setFeedNotice("Cutout is coming soon.")}>▧<span>Cutout</span></button></div><div className="create-actions"><button className="new-video-tile" onClick={()=>{setCreateOpen(false);setUploadOpen(true);}}><strong>＋</strong><span>New video</span></button><button className="drafts-tile" onClick={()=>setFeedNotice("Your saved drafts will appear here.")}>▣<span>Drafts</span></button></div><div className="templates-heading"><h2>Templates</h2><button onClick={()=>setFeedNotice("Template search is coming soon.")}><Search/></button></div><div className="template-tabs"><button className="active">For You</button><button>Viral Song</button><button>Trendy</button><button>AI</button><button>Monthly</button></div><div className="template-placeholder"><div>✨<strong>Creative templates</strong><span>Choose New video to upload and edit a clip</span></div><div>🎬<strong>Trending transitions</strong><span>More templates coming soon</span></div></div><nav className="camera-tabs"><button onClick={()=>{setCreateOpen(false);setActiveView("live");}}>LIVE</button><button onClick={()=>{setCreateOpen(false);void openCamera();}}>CAMERA</button><button className="active">CREATE</button></nav></div>}
-    {activeLiveRoom && <LiveRoom roomName={activeLiveRoom.roomName} isHost={activeLiveRoom.isHost} isGuest={activeLiveRoom.isGuest} liveSessionId={activeLiveRoom.liveSessionId} creatorId={activeLiveRoom.creatorId} onLeave={() => setActiveLiveRoom(null)} />}
+    {activeLiveRoom && <LiveRoom roomName={activeLiveRoom.roomName} isHost={activeLiveRoom.isHost} isGuest={activeLiveRoom.isGuest} liveSessionId={activeLiveRoom.liveSessionId} creatorId={activeLiveRoom.creatorId} onLeave={() => { if (activeLiveRoom.isHost) void endLiveSession(activeLiveRoom.liveSessionId); else setActiveLiveRoom(null); }} />}
     {commentsOpen && <div className="modal-backdrop" onClick={() => setCommentsOpen(false)}><div className="upload-modal comments-modal" onClick={e => e.stopPropagation()}><button className="close-modal" onClick={() => setCommentsOpen(false)}><X/></button><h2>Comments</h2><div className="comment-list">{(commentItems[safeActive] ?? []).length ? (commentItems[safeActive] ?? []).map((item, i) => <p className="comment-item" key={i}>{item}</p>) : <p>No comments yet. Be the first to comment!</p>}</div><form className="comment-form" onSubmit={async e => { e.preventDefault(); const value = commentDraft.trim(); if (!value) return; const target = video as any; if (!currentUserId || !supabase) { setCommentsOpen(false); setAuthMode("login"); setAuthMessage("Log in to comment."); setAuthOpen(true); return; } if (!target?.id) { setCommentItems(old => ({ ...old, [safeActive]: [...(old[safeActive] ?? []), value] })); setCommentDraft(""); return; } const { error } = await supabase!.from("comments").insert({video_id:target.id,user_id:currentUserId,body:value}); if (error) { setFeedNotice(error.message); return; } setCommentItems(old => ({ ...old, [safeActive]: [...(old[safeActive] ?? []), value] })); setCommentDraft(""); }}><input value={commentDraft} onChange={e => setCommentDraft(e.target.value)} placeholder="Add a comment..." maxLength={300}/><button className="signup-button" type="submit" disabled={!commentDraft.trim()}>Post</button></form><p className="auth-hint">Comments currently appear in this browser only. Database syncing is the next step.</p></div></div>}
   </main>;
 }
