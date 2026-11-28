@@ -90,6 +90,7 @@ export default function HomePage() {
   const [editWebsite, setEditWebsite] = useState("");
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [profileStats, setProfileStats] = useState({following:0,followers:0,likes:0});
+  const [selectedProfileStats, setSelectedProfileStats] = useState({following:0,followers:0,likes:0});
   const [profileTab, setProfileTab] = useState<"videos"|"saved">("videos");
   const [cameraOpen, setCameraOpen] = useState(false);
   const [cameraMode, setCameraMode] = useState("15s");
@@ -374,6 +375,19 @@ export default function HomePage() {
       });
     return () => { alive = false; };
   }, [currentUserId]);
+  useEffect(() => {
+    if (!supabase || !selectedCreator?.id) { setSelectedProfileStats({following:0,followers:0,likes:0}); return; }
+    let alive = true;
+    Promise.all([
+      supabase.from("follows").select("*",{count:"exact",head:true}).eq("follower_id",selectedCreator.id).eq("status","accepted"),
+      supabase.from("follows").select("*",{count:"exact",head:true}).eq("following_id",selectedCreator.id).eq("status","accepted"),
+      supabase.from("video_likes").select("video_id,videos!inner(user_id)",{count:"exact",head:true}).eq("videos.user_id",selectedCreator.id)
+    ]).then(([followingCount,followersCount,likesCount]) => {
+      if (alive) setSelectedProfileStats({following:followingCount.count||0,followers:followersCount.count||0,likes:likesCount.count||0});
+    });
+    return () => { alive = false; };
+  }, [selectedCreator?.id]);
+
   useEffect(() => {
     if (!supabase || !currentUserId) { setProfileStats({following:0,followers:0,likes:0}); return; }
     Promise.all([
@@ -782,13 +796,15 @@ export default function HomePage() {
           <div className="profile-top-actions"><button aria-label="Back to creators" onClick={()=>{setSelectedCreator(null);setActiveView("discover");}}>←</button><span>Creator profile</span><button aria-label="Inbox" onClick={()=>setActiveView("inbox")}><MessageCircle/></button></div>
           <div className="profile-hero">
             <div className="profile-avatar-wrap">{selectedCreator.avatar_url?<img className="profile-avatar-image" src={selectedCreator.avatar_url} alt="Creator profile"/>:<div className="avatar profile-avatar">{(selectedCreator.username||selectedCreator.display_name||"V")[0].toUpperCase()}</div>}</div>
-            <h1>@{selectedCreator.username || selectedCreator.display_name || "creator"} {selectedCreator.is_verified && <span className="profile-verified">✓</span>}</h1>
-            {selectedCreator.display_name && <p className="profile-display-name">{selectedCreator.display_name}</p>}
+            <h1>{selectedCreator.display_name || selectedCreator.username || "Creator"} {selectedCreator.is_verified && <span className="profile-verified">✓</span>}</h1>
+            <p className="profile-handle">@{selectedCreator.username || "creator"}</p>
+            <div className="profile-stats"><div><b>{selectedProfileStats.following.toLocaleString()}</b><span>Following</span></div><div><b>{selectedProfileStats.followers.toLocaleString()}</b><span>Followers</span></div><div><b>{selectedProfileStats.likes.toLocaleString()}</b><span>Likes</span></div></div>
             <p className="profile-bio">{selectedCreator.bio || "VILABULB creator"}</p>
             {selectedCreator.website && <a className="profile-website" href={selectedCreator.website.startsWith("http")?selectedCreator.website:"https://"+selectedCreator.website} target="_blank" rel="noreferrer">↗ {selectedCreator.website}</a>}
             <div className="profile-buttons">
               <button className="profile-edit-button" onClick={async()=>{if(!currentUserId){setAuthMode("login");setAuthMessage("Log in to follow creators.");setAuthOpen(true);return;} const {data:existing}=await supabase!.from("follows").select("follower_id").eq("follower_id",currentUserId).eq("following_id",selectedCreator.id).maybeSingle(); if(existing){const {error}=await supabase!.from("follows").delete().eq("follower_id",currentUserId).eq("following_id",selectedCreator.id);if(!error)setFollowing(v=>v.filter(x=>x!==(selectedCreator.username||selectedCreator.display_name)));else setFeedNotice(error.message);}else{const {error}=await supabase!.from("follows").insert({follower_id:currentUserId,following_id:selectedCreator.id,status:"accepted"});if(!error)setFollowing(v=>[...v,selectedCreator.username||selectedCreator.display_name]);else setFeedNotice(error.message);}}}>{following.includes(selectedCreator.username||selectedCreator.display_name)?"Following":"Follow"}</button>
-              <button className="profile-share-button" onClick={()=>{const url=window.location.origin+"/?profile="+encodeURIComponent(selectedCreator.username||selectedCreator.id);if(navigator.share)navigator.share({title:"VILABULB creator profile",url}).catch(()=>{});else navigator.clipboard?.writeText(url);}}>Share profile</button>
+              <button className="profile-share-button" onClick={()=>setActiveView("inbox")}>Message</button>
+              <button className="profile-share-button" onClick={()=>{const url=window.location.origin+"/?profile="+encodeURIComponent(selectedCreator.username||selectedCreator.id);if(navigator.share)navigator.share({title:"VILABULB creator profile",url}).catch(()=>{});else navigator.clipboard?.writeText(url);}}>Share</button>
             </div>
           </div>
           <div className="profile-tabs"><button className="selected"><Play/> Videos</button></div>
