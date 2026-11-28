@@ -95,6 +95,15 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // A database row can remain marked LIVE after its host has disconnected.
+    // Do not send viewers into an empty LiveKit room.
+    if (!isHost && !participants.some((participant: any) => participant.identity === liveRoom.host_id)) {
+      return NextResponse.json(
+        { error: "The creator is no longer connected to this LIVE. Please choose another active livestream." },
+        { status: 409 }
+      );
+    }
+
     stage = "preparing your livestream access token";
     const identity = authData.user.id;
     const existing = participants.find((participant: any) => participant.identity === identity);
