@@ -365,7 +365,7 @@ export default function HomePage() {
   useEffect(() => {
     if (!supabase) { setCreatorProfilesError("Creator profiles are unavailable because the database is not connected."); return; }
     let alive = true;
-    supabase.from("profiles").select("id,username,display_name,bio,avatar_url,website,is_verified,is_private").order("created_at",{ascending:false}).limit(100)
+    supabase.from("profiles").select("id,username,display_name,bio,avatar_url,website,is_verified,is_private").order("username",{ascending:true}).limit(500)
       .then(({data,error}) => {
         if (!alive) return;
         if (error) { setCreatorProfilesError(error.message); return; }
@@ -563,17 +563,28 @@ export default function HomePage() {
       setDiscoverSearchBusy(true);
       setDiscoverSearchError("");
       const safeTerm = term.replace(/[,%()]/g, " ").trim();
-      const { data, error } = await supabase.from("profiles")
-        .select("id,username,display_name,bio,avatar_url,website,is_verified,is_private")
-        .or(`username.ilike.%${safeTerm}%,display_name.ilike.%${safeTerm}%`)
-        .neq("id", currentUserId || "00000000-0000-0000-0000-000000000000")
-        .order("created_at", { ascending: false }).limit(50);
+      if (!safeTerm) {
+        if (alive) { setDiscoverResults(creatorProfiles.filter(p => p.id !== currentUserId)); setDiscoverSearchBusy(false); }
+        return;
+      }
+      // Query username and display name separately so punctuation or PostgREST OR parsing
+      // cannot make the entire creator search fail.
+      const columns = "id,username,display_name,bio,avatar_url,website,is_verified,is_private";
+      const [byUsername, byDisplayName] = await Promise.all([
+        supabase.from("profiles").select(columns).ilike("username", `%${safeTerm}%`).neq("id", currentUserId || "00000000-0000-0000-0000-000000000000").limit(50),
+        supabase.from("profiles").select(columns).ilike("display_name", `%${safeTerm}%`).neq("id", currentUserId || "00000000-0000-0000-0000-000000000000").limit(50)
+      ]);
       if (!alive) return;
       setDiscoverSearchBusy(false);
+      const error = byUsername.error || byDisplayName.error;
       if (error) {
         setDiscoverSearchError("Creator search failed: " + error.message);
         setDiscoverResults(creatorProfiles.filter(p => p.id !== currentUserId && [p.username,p.display_name].some(v => String(v||"").toLowerCase().includes(term.toLowerCase()))));
-      } else setDiscoverResults(data ?? []);
+      } else {
+        const unique = new Map<string, any>();
+        [...(byUsername.data ?? []), ...(byDisplayName.data ?? [])].forEach(profile => unique.set(profile.id, profile));
+        setDiscoverResults([...unique.values()]);
+      }
     }, 250);
     return () => { alive = false; clearTimeout(timer); };
   }, [discoverSearch, activeView, creatorProfiles, currentUserId]);
