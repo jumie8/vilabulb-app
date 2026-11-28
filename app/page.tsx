@@ -589,7 +589,42 @@ export default function HomePage() {
     return () => { alive = false; clearTimeout(timer); };
   }, [discoverSearch, activeView, creatorProfiles, currentUserId]);
 
-  const openCreatorProfile = (profile:any) => { setSelectedCreator(profile); setProfileTab("videos"); setActiveView("profile"); };
+  const openCreatorProfile = (profile:any) => {
+    setSelectedCreator(profile);
+    setProfileTab("videos");
+    setActiveView("profile");
+    if (typeof window !== "undefined") {
+      const key = profile.username || profile.id;
+      window.history.pushState({}, "", "/?profile=" + encodeURIComponent(key));
+    }
+  };
+
+  // Shared creator links must open the profile for visitors, including signed-out users.
+  useEffect(() => {
+    if (typeof window === "undefined" || !supabase) return;
+    const requestedProfile = new URLSearchParams(window.location.search).get("profile");
+    if (!requestedProfile) return;
+    let cancelled = false;
+    (async () => {
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestedProfile);
+      const query = supabase.from("profiles")
+        .select("id,username,display_name,bio,avatar_url,website,is_verified,is_private")
+        .limit(1);
+      const { data, error } = isUuid
+        ? await query.eq("id", requestedProfile).maybeSingle()
+        : await query.eq("username", requestedProfile.replace(/^@/, "")).maybeSingle();
+      if (cancelled) return;
+      if (error || !data) {
+        setCreatorProfilesError(error?.message || "This creator profile could not be found.");
+        setActiveView("discover");
+        return;
+      }
+      setSelectedCreator(data);
+      setActiveView("profile");
+      setProfileTab("videos");
+    })();
+    return () => { cancelled = true; };
+  }, [supabase]);
   const touchStart = useRef<number | null>(null);
   // Show only real community uploads. Demo clips have no database IDs, so likes/follows/comments cannot sync for them.
   const sourceVideos = databaseVideos;
