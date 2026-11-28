@@ -58,6 +58,10 @@ export default function HomePage() {
   const [creatorProfiles, setCreatorProfiles] = useState<any[]>([]);
   const [selectedCreator, setSelectedCreator] = useState<any>(null);
   const [creatorProfilesError, setCreatorProfilesError] = useState("");
+  const [discoverSearch, setDiscoverSearch] = useState("");
+  const [discoverResults, setDiscoverResults] = useState<any[]>([]);
+  const [discoverSearchBusy, setDiscoverSearchBusy] = useState(false);
+  const [discoverSearchError, setDiscoverSearchError] = useState("");
   const [myProfile, setMyProfile] = useState<any>(null);
   const [myUploads, setMyUploads] = useState<any[]>([]);
   const [inboxCount, setInboxCount] = useState(0);
@@ -541,6 +545,39 @@ export default function HomePage() {
       setAvatarBusy(false);
     }
   };
+  useEffect(() => {
+    if (activeView !== "discover") return;
+    const term = discoverSearch.trim();
+    if (!term) {
+      setDiscoverResults(creatorProfiles.filter(p => p.id !== currentUserId));
+      setDiscoverSearchError("");
+      setDiscoverSearchBusy(false);
+      return;
+    }
+    if (!supabase) {
+      setDiscoverResults(creatorProfiles.filter(p => p.id !== currentUserId && [p.username,p.display_name].some(v => String(v||"").toLowerCase().includes(term.toLowerCase()))));
+      return;
+    }
+    let alive = true;
+    const timer = setTimeout(async () => {
+      setDiscoverSearchBusy(true);
+      setDiscoverSearchError("");
+      const safeTerm = term.replace(/[,%()]/g, " ").trim();
+      const { data, error } = await supabase.from("profiles")
+        .select("id,username,display_name,bio,avatar_url,website,is_verified,is_private")
+        .or(`username.ilike.%${safeTerm}%,display_name.ilike.%${safeTerm}%`)
+        .neq("id", currentUserId || "00000000-0000-0000-0000-000000000000")
+        .order("created_at", { ascending: false }).limit(50);
+      if (!alive) return;
+      setDiscoverSearchBusy(false);
+      if (error) {
+        setDiscoverSearchError("Creator search failed: " + error.message);
+        setDiscoverResults(creatorProfiles.filter(p => p.id !== currentUserId && [p.username,p.display_name].some(v => String(v||"").toLowerCase().includes(term.toLowerCase()))));
+      } else setDiscoverResults(data ?? []);
+    }, 250);
+    return () => { alive = false; clearTimeout(timer); };
+  }, [discoverSearch, activeView, creatorProfiles, currentUserId]);
+
   const openCreatorProfile = (profile:any) => { setSelectedCreator(profile); setProfileTab("videos"); setActiveView("profile"); };
   const touchStart = useRef<number | null>(null);
   // Show only real community uploads. Demo clips have no database IDs, so likes/follows/comments cannot sync for them.
@@ -632,7 +669,7 @@ export default function HomePage() {
           <div className="rail-quote">“Create what you wish existed.”<span>THE VILABULB SPIRIT</span></div>
         </aside>
       </div></>}
-      {activeView === "discover" && <section className="app-panel"><h1>Discover creators</h1><p>Find people in the VILABULB community.</p>{creatorProfilesError && <div className="empty-panel"><strong>Could not load creator profiles</strong><span>{creatorProfilesError}</span></div>}<div className="creator-grid">{creatorProfiles.filter(p => p.id !== currentUserId).map(p => <article className="creator-card" key={p.id} onClick={()=>openCreatorProfile(p)} role="button" tabIndex={0} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();openCreatorProfile(p);}}}><div className="avatar">{p.avatar_url ? <img src={p.avatar_url} alt="" loading="lazy"/> : (p.username || p.display_name || "C")[0].toUpperCase()}</div><strong>@{p.username || p.display_name || "creator"}</strong><p>{p.bio || "VILABULB creator"}</p><button className="follow" onClick={async (e) => { e.stopPropagation(); if (!currentUserId) { setAuthMode("login"); setAuthOpen(true); setAuthMessage("Log in to follow creators."); return; } const { data: existing } = await supabase!.from("follows").select("follower_id").eq("follower_id",currentUserId).eq("following_id",p.id).maybeSingle(); if (existing) { const {error}=await supabase!.from("follows").delete().eq("follower_id",currentUserId).eq("following_id",p.id); if(!error)setFollowing(v => v.filter(x => x !== (p.username || p.display_name))); else setFeedNotice(error.message); } else { const { error } = await supabase!.from("follows").insert({follower_id:currentUserId,following_id:p.id,status:"accepted"}); if (!error) setFollowing(v => [...v,p.username || p.display_name]); else setFeedNotice(error.message); } }}>{following.includes(p.username || p.display_name) ? "Following" : "Follow"}</button></article>)}</div>{creatorProfiles.filter(p => p.id !== currentUserId).length === 0 && <p className="empty-panel">No other creators have joined yet. Invite friends to VILABULB.</p>}</section>}
+      {activeView === "discover" && <section className="app-panel"><h1>Discover creators</h1><p>Find people in the VILABULB community.</p><div className="search-wrap creator-search"><Search size={18}/><input aria-label="Search creators by username or name" placeholder="Search creators by @username or name" value={discoverSearch} onChange={e=>setDiscoverSearch(e.target.value)}/>{discoverSearch && <button type="button" aria-label="Clear creator search" onClick={()=>setDiscoverSearch("")}>×</button>}</div>{creatorProfilesError && <div className="empty-panel"><strong>Could not load creator profiles</strong><span>{creatorProfilesError}</span></div>}{discoverSearchError && <p className="settings-notice" role="status">{discoverSearchError}</p>}{discoverSearchBusy && <p className="creator-search-status">Searching creators…</p>}<div className="creator-grid">{discoverResults.map(p => <article className="creator-card" key={p.id} onClick={()=>openCreatorProfile(p)} role="button" tabIndex={0} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();openCreatorProfile(p);}}}><div className="avatar">{p.avatar_url ? <img src={p.avatar_url} alt="" loading="lazy"/> : (p.username || p.display_name || "C")[0].toUpperCase()}</div><strong>@{p.username || p.display_name || "creator"}</strong><p>{p.bio || "VILABULB creator"}</p><button className="follow" onClick={async (e) => { e.stopPropagation(); if (!currentUserId) { setAuthMode("login"); setAuthOpen(true); setAuthMessage("Log in to follow creators."); return; } const { data: existing } = await supabase!.from("follows").select("follower_id").eq("follower_id",currentUserId).eq("following_id",p.id).maybeSingle(); if (existing) { const {error}=await supabase!.from("follows").delete().eq("follower_id",currentUserId).eq("following_id",p.id); if(!error)setFollowing(v => v.filter(x => x !== (p.username || p.display_name))); else setFeedNotice(error.message); } else { const { error } = await supabase!.from("follows").insert({follower_id:currentUserId,following_id:p.id,status:"accepted"}); if (!error) setFollowing(v => [...v,p.username || p.display_name]); else setFeedNotice(error.message); } }}>{following.includes(p.username || p.display_name) ? "Following" : "Follow"}</button></article>)}</div>{!discoverSearchBusy && discoverResults.length === 0 && <div className="empty-panel"><Users/><strong>{discoverSearch.trim() ? "No creators found" : "No other creators yet"}</strong><span>{discoverSearch.trim() ? "Try another username or display name." : "Invite friends to VILABULB."}</span>{discoverSearch.trim() && <button className="signup-button" onClick={()=>setDiscoverSearch("")}>Clear search</button>}</div>}</section>}
       {activeView === "live" && <section className="app-panel live-studio">
   <div className="live-studio-preview">
     {livePreviewError ? <div className="live-preview-placeholder"><Camera size={42}/><strong>Camera preview unavailable</strong><span>{livePreviewError}</span></div> : <video ref={livePreviewRef} className={liveBeauty ? "live-preview-video live-beauty" : "live-preview-video"} autoPlay muted playsInline/>}
